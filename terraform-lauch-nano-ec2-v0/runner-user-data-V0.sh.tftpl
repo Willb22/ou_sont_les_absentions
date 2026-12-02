@@ -1,0 +1,87 @@
+#!/bin/bash
+
+# ----------------------------------------------------------
+# Redirect both standard output and standard error to 
+# file /var/log/nano-etl.log
+# ----------------------------------------------------------
+exec > >(tee -a /var/log/nano-app-runner.log) 2>&1
+set -Eeuo pipefail
+
+export AWS_DEFAULT_REGION="${aws_region}"
+
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git gnupg nginx openssl snapd unzip
+# ----------------------------------------------------------------------------------
+# Pass value of either x86_64 or aarch64 to variable AWS_CLI_ARCH used for aws cli download
+# ----------------------------------------------------------------------------------
+case "$(uname -m)" in
+  x86_64) AWS_CLI_ARCH="x86_64" ;;
+  aarch64) AWS_CLI_ARCH="aarch64" ;;
+  *)
+    echo "Unsupported architecture for AWS CLI: $(uname -m)"
+    exit 1
+    ;;
+esac
+
+AWS_CLI_INSTALLER=$(mktemp -d)
+# ----------------------------------------------------------
+# mktemp -d will create a directory path that does not conflict
+# with the rest of the ec2. Path stored in variable AWS_CLI_INSTALLER
+# ----------------------------------------------------------
+curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$${AWS_CLI_ARCH}.zip" \
+  -o "$AWS_CLI_INSTALLER/awscliv2.zip"
+unzip -q "$AWS_CLI_INSTALLER/awscliv2.zip" -d "$AWS_CLI_INSTALLER"
+"$AWS_CLI_INSTALLER/aws/install"
+rm -rf "$AWS_CLI_INSTALLER"
+aws --version
+
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+chmod a+r /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  > /etc/apt/sources.list.d/docker.list
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+systemctl enable --now docker
+
+fallocate -l 2G /swapfile
+chmod 600 /swapfile
+mkswap /swapfile
+swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+POSTGRES_PASSWORD=$(aws secretsmanager get-secret-value \
+  --secret-id "${postgres_secret_arn}" \
+  --query SecretString --output text)
+if [ -z "$POSTGRES_PASSWORD" ]; then
+  echo "The Secrets Manager secret is empty."
+  exit 1
+fi
+GITHUB_WEBHOOK_SECRET=""
+
+git clone --depth 3 --branch "${git_branch}" "${git_repository}" /opt/nano-ou-sont-les-abstentions/source
+install -d -m 0755 /opt/nano-ou-sont-les-abstentions/source/raw
+cd /opt/nano-ou-sont-les-abstentions/source
+umask 077
+cat > .env <<EOF
+APP_ENV=dev
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+PASSPOSTGRES=$POSTGRES_PASSWORD
+PORT_POSTGRESQL_DOCKER=5431
+PORT_POSTGRESQL_AWS=5431
+PORT_POSTGRESQL=${database_port}
+POSTGRES_HOST=127.0.0.1
+DB_HOST=${database_host}
+TABLE_CONNECTION=${table_connection}
+GITHUB_WEBHOOK_SECRET=$GITHUB_WEBHOOK_SECRET
+EOF
+chmod 600 .env
+unset POSTGRES_PASSWORD GITHUB_WEBHOOK_SECRET
+
+cd /opt/nano-ou-sont-les-abstentions
+
+docker compose --project-directory /opt/nano-ou-sont-les-abstentions/source \
+  -f /opt/nano-ou-sont-les-abstentions/source/docker-compose.yml up -d db
+
