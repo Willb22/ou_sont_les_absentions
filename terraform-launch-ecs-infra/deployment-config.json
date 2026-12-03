@@ -1,5 +1,5 @@
 {
-  "aws_region": "eu-north-1",
+  "aws_region": "eu-west-3",
   "ecr": {
     "web_repository": "ou_sont_les_absentions-webapp",
     "etl_repository": "ou_sont_les_absentions-datafeed"
