@@ -11,8 +11,8 @@ resource "aws_ecs_task_definition" "etl" {
   requires_compatibilities = ["FARGATE"]
   cpu                      = var.ecs_task_cpu
   memory                   = var.ecs_task_memory
-  execution_role_arn       = "arn:aws:iam::632279305326:role/ecsTaskExecutionRole"
-  task_role_arn            = "arn:aws:iam::632279305326:role/ecsTaskExecutionRole"
+  execution_role_arn       = aws_iam_role.ecs_task_execution.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn
 
   container_definitions = jsonencode([
     {
@@ -46,7 +46,10 @@ resource "aws_ecs_task_definition" "etl" {
 
   tags = local.common_tags
 
-  depends_on = [aws_iam_role_policy.ecs_db_secret_read]
+  depends_on = [
+    aws_iam_role_policy.ecs_db_secret_read,
+    aws_iam_role_policy_attachment.ecs_task_execution
+  ]
 }
 
 
@@ -57,8 +60,8 @@ resource "aws_ecs_task_definition" "web" {
   requires_compatibilities = ["FARGATE"]
   cpu                      = var.ecs_task_cpu
   memory                   = var.ecs_task_memory
-  execution_role_arn       = "arn:aws:iam::632279305326:role/ecsTaskExecutionRole"
-  task_role_arn            = "arn:aws:iam::632279305326:role/ecsTaskExecutionRole"
+  execution_role_arn       = aws_iam_role.ecs_task_execution.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn
 
   container_definitions = jsonencode([
     {
@@ -98,7 +101,10 @@ resource "aws_ecs_task_definition" "web" {
 
   tags = local.common_tags
 
-  depends_on = [aws_iam_role_policy.ecs_db_secret_read]
+  depends_on = [
+    aws_iam_role_policy.ecs_db_secret_read,
+    aws_iam_role_policy_attachment.ecs_task_execution
+  ]
 }
 
 # ECS Service for Web App
