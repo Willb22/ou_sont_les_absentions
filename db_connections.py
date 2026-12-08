@@ -1,9 +1,23 @@
+from contextlib import contextmanager
+import os
 import psycopg2
 from sqlalchemy import create_engine, MetaData, Table, Column, String, Float, Integer, select, distinct
 from sqlalchemy.orm import registry
-import os
 from resource import getrusage, RUSAGE_SELF
 from configs.config import configurations, logging
+
+
+@contextmanager
+def session_scope(session_factory):
+	session = session_factory()
+	try:
+		yield session
+	except BaseException:
+		session.rollback()
+		raise
+	finally:
+		session.close()
+
 
 def log_memory_after(message):
 	memory_message = f"Max Memory after {message} (MiB): {int(getrusage(RUSAGE_SELF).ru_maxrss / 1024)} \n"
@@ -129,7 +143,12 @@ class Connectdb:
         """
 		user, passw, host, port = self.get_credentials(self.table_connection)
 		conn_string = f'postgresql://{user}:{passw}@{host}:{port}/{database_name}'
-		engine = create_engine(conn_string, pool_size=42, connect_args=self._connect_kwargs())
+		engine = create_engine(
+			conn_string,
+			pool_size=42,
+			pool_pre_ping=True,
+			connect_args=self._connect_kwargs(),
+		)
 		conn_orm = engine.connect()
 		return conn_orm, engine, conn_string
 

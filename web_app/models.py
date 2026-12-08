@@ -4,7 +4,7 @@ from keplergl import KeplerGl
 from sqlalchemy import select, distinct
 from sqlalchemy.orm import sessionmaker
 from configs.config import dbmapconfig, configurations, logging
-from db_connections import Connectdb, database_name, table_connection, User_france2017, User_france2022
+from db_connections import Connectdb, database_name, table_connection, User_france2017, User_france2022, session_scope
 
 logging.info(f'DATABSE is {database_name}')
 
@@ -21,9 +21,9 @@ class Table_queries(Connectdb):
 		super().__init__(database_name=database_name, table_connection=table_connection)
 		self.static_francemetropole = france_metropole_static_html
 		self.table_connection = table_connection
-		self.conn_orm, self.db, _ = self.connect_orm()
-		Session = sessionmaker(autocommit=False, autoflush=False, bind=self.db)
-		self.session = Session()
+		conn_orm, self.db, _ = self.connect_orm()
+		conn_orm.close()
+		self.Session = sessionmaker(autocommit=False, autoflush=False, bind=self.db)
 
 	def create_dict_for_map(self, list_data, columns):
 		data_indices = list(range(len(list_data)))
@@ -58,7 +58,8 @@ class Queries_france2017(Table_queries):
 		]
 		ref_to_cols = [User_france2017.__dict__[key] for key in call_col]
 		iter_stm = select(*ref_to_cols)
-		data = self.session.execute(iter_stm).all()
+		with session_scope(self.Session) as session:
+			data = session.execute(iter_stm).all()
 		list_data = [list(row) for row in data]
 		dict_data = self.create_dict_for_map(list_data, call_col)
 		res = KeplerGl(height=500, data={"data_1": dict_data}, config=dbmapconfig)
@@ -73,7 +74,8 @@ class Queries_france2017(Table_queries):
 			code_dep = int(denomination.strip(')').split('(')[-1][-2:])
 			return code_dep
 
-		query_denomination_complete = self.session.query(distinct(User_france2017.dénomination_complète)).all()
+		with session_scope(self.Session) as session:
+			query_denomination_complete = session.query(distinct(User_france2017.dénomination_complète)).all()
 		query_denomination_complete = [row for row in query_denomination_complete if row[0] is not None]
 		logging.info(f'RAW query DISTINCT denomination complete IS {query_denomination_complete}')
 		all_departements = [row[0].strip(' ') for row in query_denomination_complete]
@@ -90,16 +92,17 @@ class Queries_france2017(Table_queries):
 	def query_liste_communes(self, departements)-> dict:
 		# create dictionary with all communes for entered departements
 		resu = {}
-		for i in departements:
-			dep = i.strip(' ').split(' ')
-			query = self.session.query(User_france2017.Libellé_de_la_commune).filter(
-				User_france2017.dénomination_complète == f"{i}"
-			).distinct()  # Beware of f"{i} " with trailing space
-			communes = [row[0] for row in query.all()]
-			communes.sort()
-			communes = [name + ' ' + dep[1] for name in communes]
-			communes.insert(0, "Département entier {}".format(dep[1]))
-			resu[i] = communes
+		with session_scope(self.Session) as session:
+			for i in departements:
+				dep = i.strip(' ').split(' ')
+				query = session.query(User_france2017.Libellé_de_la_commune).filter(
+					User_france2017.dénomination_complète == f"{i}"
+				).distinct()  # Beware of f"{i} " with trailing space
+				communes = [row[0] for row in query.all()]
+				communes.sort()
+				communes = [name + ' ' + dep[1] for name in communes]
+				communes.insert(0, "Département entier {}".format(dep[1]))
+				resu[i] = communes
 		return resu
 
 	def generate_kepler_map(self, communes_liste):
@@ -116,24 +119,25 @@ class Queries_france2017(Table_queries):
 		]
 		ref_to_cols = [User_france2017.__dict__[key] for key in call_col]
 		data_chunks = list()
-		for i in communes_liste:
-			new = i.split('(')
-			if len(new) > 2:
-				return 'Problem in commune name'
-			new[0] = new[0].strip(' ')
-			new[-1] = new[-1].strip('( )')
-			if 'Département entier' in new[0]:
-				iter_stm = select(*ref_to_cols).where(User_france2017.Code_du_département.in_([new[-1]]))
-				data = self.session.execute(iter_stm).all()
+		with session_scope(self.Session) as session:
+			for i in communes_liste:
+				new = i.split('(')
+				if len(new) > 2:
+					return 'Problem in commune name'
+				new[0] = new[0].strip(' ')
+				new[-1] = new[-1].strip('( )')
+				if 'Département entier' in new[0]:
+					iter_stm = select(*ref_to_cols).where(User_france2017.Code_du_département.in_([new[-1]]))
+					data = session.execute(iter_stm).all()
+					data_chunks.extend(data)
+					continue
+				deps_communes.append(new)
+				iter_stm = select(*ref_to_cols).where(
+					User_france2017.Libellé_de_la_commune.in_([new[0]]),
+					User_france2017.Code_du_département.in_([new[-1]]),
+				)
+				data = session.execute(iter_stm).all()
 				data_chunks.extend(data)
-				continue
-			deps_communes.append(new)
-			iter_stm = select(*ref_to_cols).where(
-				User_france2017.Libellé_de_la_commune.in_([new[0]]),
-				User_france2017.Code_du_département.in_([new[-1]]),
-			)
-			data = self.session.execute(iter_stm).all()
-			data_chunks.extend(data)
 
 		list_data = [list(row) for row in data_chunks]
 		dict_data = self.create_dict_for_map(list_data, call_col)
@@ -161,7 +165,8 @@ class Queries_france2022(Table_queries):
 		]
 		ref_to_cols = [User_france2022.__dict__[key] for key in call_col]
 		iter_stm = select(*ref_to_cols)
-		data = self.session.execute(iter_stm).all()
+		with session_scope(self.Session) as session:
+			data = session.execute(iter_stm).all()
 		list_data = [list(row) for row in data]
 		dict_data = self.create_dict_for_map(list_data, call_col)
 		res = KeplerGl(height=500, data={"data_1": dict_data}, config=dbmapconfig)
@@ -188,7 +193,8 @@ class Queries_france2022(Table_queries):
 			code_dep = int(denomination.strip(')').split('(')[-1][-2:])
 			return code_dep
 
-		query_denomination_complete = self.session.query(distinct(User_france2022.dénomination_complète)).all()
+		with session_scope(self.Session) as session:
+			query_denomination_complete = session.query(distinct(User_france2022.dénomination_complète)).all()
 		logging.info(f'RAW query DISTINCT denomination complete IS {query_denomination_complete}')
 		all_departements = [row[0].strip(' ') for row in query_denomination_complete]
 		logging.info(f'LIST all_departements is {all_departements}')
@@ -204,16 +210,17 @@ class Queries_france2022(Table_queries):
 	def query_liste_communes(self, departements) -> dict:
 		# create dictionary with all communes for entered departements
 		resu = {}
-		for i in departements:
-			dep = i.strip(' ').split(' ')
-			query = self.session.query(User_france2022.Libellé_de_la_commune).filter(
-				User_france2022.dénomination_complète == f"{i}"
-			).distinct()  # Beware of f"{i} " with trailing space
-			communes = [row[0] for row in query.all()]
-			communes.sort()
-			communes = [name + ' ' + dep[1] for name in communes]
-			communes.insert(0, "Département entier {}".format(dep[1]))
-			resu[i] = communes
+		with session_scope(self.Session) as session:
+			for i in departements:
+				dep = i.strip(' ').split(' ')
+				query = session.query(User_france2022.Libellé_de_la_commune).filter(
+					User_france2022.dénomination_complète == f"{i}"
+				).distinct()  # Beware of f"{i} " with trailing space
+				communes = [row[0] for row in query.all()]
+				communes.sort()
+				communes = [name + ' ' + dep[1] for name in communes]
+				communes.insert(0, "Département entier {}".format(dep[1]))
+				resu[i] = communes
 		return resu
 
 	def generate_kepler_map(self, communes_liste):
@@ -230,24 +237,25 @@ class Queries_france2022(Table_queries):
 		]
 		ref_to_cols = [User_france2022.__dict__[key] for key in call_col]
 		data_chunks = list()
-		for i in communes_liste:
-			new = i.split('(')
-			if len(new) > 2:
-				return 'Problem in commune name'
-			new[0] = new[0].strip(' ')
-			new[-1] = new[-1].strip('( )')
-			if 'Département entier' in new[0]:
-				iter_stm = select(*ref_to_cols).where(User_france2022.Code_du_département.in_([new[-1]]))
-				data = self.session.execute(iter_stm).all()
+		with session_scope(self.Session) as session:
+			for i in communes_liste:
+				new = i.split('(')
+				if len(new) > 2:
+					return 'Problem in commune name'
+				new[0] = new[0].strip(' ')
+				new[-1] = new[-1].strip('( )')
+				if 'Département entier' in new[0]:
+					iter_stm = select(*ref_to_cols).where(User_france2022.Code_du_département.in_([new[-1]]))
+					data = session.execute(iter_stm).all()
+					data_chunks.extend(data)
+					continue
+				deps_communes.append(new)
+				iter_stm = select(*ref_to_cols).where(
+					User_france2022.Libellé_de_la_commune.in_([new[0]]),
+					User_france2022.Code_du_département.in_([new[-1]]),
+				)
+				data = session.execute(iter_stm).all()
 				data_chunks.extend(data)
-				continue
-			deps_communes.append(new)
-			iter_stm = select(*ref_to_cols).where(
-				User_france2022.Libellé_de_la_commune.in_([new[0]]),
-				User_france2022.Code_du_département.in_([new[-1]]),
-			)
-			data = self.session.execute(iter_stm).all()
-			data_chunks.extend(data)
 
 		list_data = [list(row) for row in data_chunks]
 		dict_data = self.create_dict_for_map(list_data, call_col)
