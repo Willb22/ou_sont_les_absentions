@@ -36,6 +36,11 @@ resource "aws_iam_policy" "builder" {
           aws_ecr_repository.datafeed.arn,
           aws_ecr_repository.webapp.arn
         ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = var.postgres_secret_arn
       }
 
     ]

@@ -96,6 +96,14 @@ resource "aws_security_group" "runner" {
     cidr_blocks = ["${chomp(data.http.my_ip.response_body)}/32"]
   }
 
+  ingress {
+  description     = "PostgreSQL access from the ETL instance"
+  from_port       = 5431
+  to_port         = 5431
+  protocol        = "tcp"
+  security_groups = [aws_security_group.builder.id]
+  }
+
   # HTTP and HTTPS via port 80 and 443
   ingress {
     description = "HTTP Port 80"
@@ -138,6 +146,9 @@ resource "aws_instance" "builder" {
     table_connection       = var.builder_table_connection
     postgres_username      = var.postgres_username
     postgres_secret_arn    = var.postgres_secret_arn
+    database_port          = var.database_port
+    database_host          = aws_instance.runner.private_ip
+
   })
 
   root_block_device {

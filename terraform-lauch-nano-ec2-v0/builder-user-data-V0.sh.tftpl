@@ -54,7 +54,7 @@ apt-get update
 
 # Install Docker Engine, CLI, Buildx and Compose. Tell the package installer not to ask interactive configuration questions.
 
-DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin
+DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
 
 systemctl daemon-reload
@@ -103,3 +103,74 @@ EOF_TIMER
 
 systemctl daemon-reload
 systemctl enable --now drop-caches.timer
+
+# docker compose override for etl to ignore .env file
+COMPOSE_OVERRIDE=$(mktemp)
+cat > "$COMPOSE_OVERRIDE" <<'COMPOSE'
+services:
+  datafeed:
+    env_file: !reset []
+  test:
+    env_file: !reset []
+COMPOSE
+
+compose_etl() {
+  docker compose -p nano-etl \
+    -f docker-compose.yml \
+    -f docker-compose.cloudinfra.yml \
+    -f "$COMPOSE_OVERRIDE" "$@"
+}
+
+POSTGRES_PASSWORD=$(aws secretsmanager get-secret-value \
+  --secret-id "${postgres_secret_arn}" \
+  --query SecretString --output text)
+if [ -z "$POSTGRES_PASSWORD" ]; then
+  echo "The Secrets Manager secret is empty."
+  exit 1
+fi
+export POSTGRES_PASSWORD
+export PASSPOSTGRES="$POSTGRES_PASSWORD"
+
+# ----------------------------------------------------------
+# Wait for PostgreSQL to be ready on runner EC2 before running the ETL
+# pg_isready with -h option passes the hostname or IP address
+# of the PostgreSQL server to the pg_isready command
+# Documentation: https://www.postgresql.org/docs/current/app-pg-isready.html
+# ----------------------------------------------------------
+
+for attempt in $(seq 1 120); do
+  if pg_isready -h "${database_host}" -p 5431 -U "${postgres_username}" -d postgres; then
+    break
+  fi
+  echo "Waiting for PostgreSQL on nano EC2 (attempt $attempt/120)."
+  sleep 10
+done
+if ! pg_isready -h "${database_host}" -p 5431 -U "${postgres_username}" -d postgres; then
+  echo "Timed out waiting for PostgreSQL on nano EC2."
+  exit 1
+fi
+
+
+compose_etl run --rm --no-deps \
+  -e "APP_ENV=${app_env}" \
+  -e "TABLE_CONNECTION=${table_connection}" \
+  -e PASSPOSTGRES \
+  -e "PORT_POSTGRESQL=${database_port}" \
+  -e "DB_HOST=${database_host}" \
+ --name datafeed_extract datafeed --stage extract
+
+ compose_etl run --rm --no-deps \
+  -e "APP_ENV=${app_env}" \
+  -e "TABLE_CONNECTION=${table_connection}" \
+  -e PASSPOSTGRES \
+  -e "PORT_POSTGRESQL=${database_port}" \
+  -e "DB_HOST=${database_host}" \
+ --name datafeed_france2017 datafeed --stage france2017
+
+ compose_etl run --rm --no-deps \
+  -e "APP_ENV=${app_env}" \
+  -e "TABLE_CONNECTION=${table_connection}" \
+  -e PASSPOSTGRES \
+  -e "PORT_POSTGRESQL=${database_port}" \
+  -e "DB_HOST=${database_host}" \
+ --name datafeed_france2022 datafeed --stage france2022
