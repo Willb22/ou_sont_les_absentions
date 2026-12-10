@@ -103,3 +103,36 @@ EOF_TIMER
 
 systemctl daemon-reload
 systemctl enable --now drop-caches.timer
+
+# docker compose override for etl to ignore .env file
+COMPOSE_OVERRIDE=$(mktemp)
+cat > "$COMPOSE_OVERRIDE" <<'COMPOSE'
+services:
+  datafeed:
+    env_file: []
+COMPOSE
+
+compose_etl() {
+  docker compose -p nano-etl \
+    -f docker-compose.yml \
+    -f docker-compose.cloudinfra.yml \
+    -f "$COMPOSE_OVERRIDE" "$@"
+}
+
+POSTGRES_PASSWORD=$(aws secretsmanager get-secret-value \
+  --secret-id "${postgres_secret_arn}" \
+  --query SecretString --output text)
+if [ -z "$POSTGRES_PASSWORD" ]; then
+  echo "The Secrets Manager secret is empty."
+  exit 1
+fi
+export POSTGRES_PASSWORD
+export PASSPOSTGRES="$POSTGRES_PASSWORD"
+
+compose_etl run --rm --no-deps \
+  -e "APP_ENV=${app_env}" \
+  -e "TABLE_CONNECTION=${table_connection}" \
+  -e PASSPOSTGRES \
+  -e "PORT_POSTGRESQL=${database_port}" \
+  -e "DB_HOST=${database_host}" \
+  datafeed --stage all

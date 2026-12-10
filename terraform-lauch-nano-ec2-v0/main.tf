@@ -138,6 +138,9 @@ resource "aws_instance" "builder" {
     table_connection       = var.builder_table_connection
     postgres_username      = var.postgres_username
     postgres_secret_arn    = var.postgres_secret_arn
+    database_port          = var.database_port
+    database_host          = aws_instance.runner.private_ip
+
   })
 
   root_block_device {
