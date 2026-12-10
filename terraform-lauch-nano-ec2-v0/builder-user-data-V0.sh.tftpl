@@ -35,13 +35,25 @@ unzip -q "$AWS_CLI_INSTALLER/awscliv2.zip" -d "$AWS_CLI_INSTALLER"
 rm -rf "$AWS_CLI_INSTALLER"
 aws --version
 
+# Create directory /etc/apt/keyrings and set permissions
+
 install -m 0755 -d /etc/apt/keyrings
+# ----------------------------------------------------------
+# Download Docker's public GPG signing key. 
+# Convert the downloaded key into a binary format that APT can use
+# ----------------------------------------------------------
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
   | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
 chmod a+r /etc/apt/keyrings/docker.gpg
+
+# Create a configuration file telling Ubuntu where to find Docker packages.
+
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
   > /etc/apt/sources.list.d/docker.list
 apt-get update
+
+# Install Docker Engine, CLI, Buildx and Compose. Tell the package installer not to ask interactive configuration questions.
+
 DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin
 systemctl enable --now docker
 
