@@ -58,6 +58,10 @@ resource "aws_iam_instance_profile" "builder" {
   role = aws_iam_role.builder.name
 }
 
+resource "aws_iam_role_policy_attachment" "builder_ssm" {
+  role       = aws_iam_role.builder.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
 
 
 resource "aws_iam_role" "runner" {
@@ -111,4 +115,9 @@ resource "aws_iam_role_policy_attachment" "runner" {
 resource "aws_iam_instance_profile" "runner" {
   name = "nano-ou-sont-les-abstentions-runner"
   role = aws_iam_role.runner.name
+}
+
+resource "aws_iam_role_policy_attachment" "runner_ssm" {
+  role       = aws_iam_role.runner.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
